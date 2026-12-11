@@ -2,10 +2,11 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Upload } from "lucide-react";
-import type { FormState } from "./actions";
 
-export function AttachmentUpload({ action }: { action: (prev: FormState, fd: FormData) => Promise<FormState> }) {
-  const [state, formAction, pending] = useActionState(action, undefined);
+type UploadState = { error?: string; ok?: boolean } | undefined;
+
+export function AttachmentUpload<S extends UploadState>({ action }: { action: (prev: S, fd: FormData) => Promise<S> }) {
+  const [state, formAction, pending] = useActionState<S, FormData>(action, undefined as Awaited<S>);
   const formRef = useRef<HTMLFormElement>(null);
   const [localError, setLocalError] = useState<string>();
 
