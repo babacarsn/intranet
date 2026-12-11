@@ -1,43 +1,41 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlarmClock, ChevronLeft, Inbox, Paperclip, Plus, Search } from "lucide-react";
+import { AlarmClock, BarChart3, BookOpen, ChevronLeft, ChevronRight, Inbox, Paperclip, Plus, Search, SlidersHorizontal } from "lucide-react";
 import clsx from "clsx";
 import { getModule } from "@/lib/modules";
 import { canManage, requireModule } from "@/lib/session";
 import { formatDate } from "@/lib/format";
-import type { CourrierDirection, CourrierStatus } from "@/db/schema";
 import { ModuleHero } from "@/components/module-hero";
 import { StatCard } from "@/components/stat-card";
-import { countByStatus, getCourrier, isOverdue, listCourriers, listOrgUsers, STATUS_META, STATUSES } from "./data";
+import { countByStatus, getCourrier, isOverdue, listCourriers, listDepartments, listOrgUsers, PAGE_SIZE, STATUS_META, STATUSES } from "./data";
+import { parseFilters, toQuery, type SearchParams } from "./filters";
+import { TYPE_LABEL, TYPES } from "./status-meta";
 import { CourrierDetail } from "./courrier-detail";
 import { StatusBadge } from "./status-badge";
 
 export const metadata: Metadata = { title: "Gestion des courriers" };
 
-type SP = { statut?: string; sens?: string; q?: string; id?: string; retard?: string };
+type SP = SearchParams;
 
 function hrefWith(base: SP, patch: Partial<SP>) {
-  const p = new URLSearchParams();
-  const merged = { ...base, ...patch };
-  for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
-  const s = p.toString();
-  return s ? `/courriers?${s}` : "/courriers";
+  return `/courriers${toQuery(base, patch)}`;
 }
 
 export default async function CourriersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { user } = await requireModule("courriers");
   const sp = await searchParams;
-  const status = STATUSES.includes(sp.statut as CourrierStatus) ? (sp.statut as CourrierStatus) : undefined;
-  const direction = sp.sens === "ENTRANT" || sp.sens === "SORTANT" ? (sp.sens as CourrierDirection) : undefined;
-  const q = sp.q?.trim() || undefined;
-  const overdue = sp.retard === "1" && !status;
-  const filters: SP = { statut: status, sens: direction, q, retard: overdue ? "1" : undefined };
+  const { filters: f, params: filters, page } = parseFilters(sp);
+  const { status, direction, q, overdue } = f;
+  const pageParams: SP = { ...filters, page: page > 1 ? String(page) : undefined };
 
-  const [rows, counts, users] = await Promise.all([
-    listCourriers(user, { status, direction, q, overdue }),
+  const [{ rows, total: matching }, counts, users, departments] = await Promise.all([
+    listCourriers(user, f, page),
     countByStatus(user, direction),
     listOrgUsers(user.orgId),
+    listDepartments(user.orgId),
   ]);
+  const pages = Math.max(1, Math.ceil(matching / PAGE_SIZE));
+  const advanced = !!(f.type || f.departmentId || filters.du || filters.au);
   const selectedId = sp.id ?? rows[0]?.id;
   const selected = selectedId ? await getCourrier(user, selectedId) : undefined;
   const total = STATUSES.reduce((a, s) => a + counts[s], 0);
@@ -49,10 +47,20 @@ export default async function CourriersPage({ searchParams }: { searchParams: Pr
       <ModuleHero
         module={mod}
         action={
-          <Link href="/courriers/nouveau" className="btn min-h-12 bg-white px-5 text-[15px] text-brand-900 hover:bg-brand-50">
-            <Plus className="size-[18px]" strokeWidth={2.4} aria-hidden />
-            Enregistrer un courrier
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/courriers/nouveau" className="btn min-h-12 bg-white px-5 text-[15px] text-brand-900 hover:bg-brand-50">
+              <Plus className="size-[18px]" strokeWidth={2.4} aria-hidden />
+              Enregistrer un courrier
+            </Link>
+            <Link href={`/courriers/registre${toQuery({ sens: filters.sens, type: filters.type, service: filters.service, du: filters.du, au: filters.au })}`} className="btn min-h-12 border border-white/30 bg-white/10 px-4 text-white hover:bg-white/20">
+              <BookOpen className="size-[18px]" aria-hidden />
+              Registre
+            </Link>
+            <Link href="/courriers/statistiques" className="btn min-h-12 border border-white/30 bg-white/10 px-4 text-white hover:bg-white/20">
+              <BarChart3 className="size-[18px]" aria-hidden />
+              Statistiques
+            </Link>
+          </div>
         }
       />
 
@@ -90,21 +98,54 @@ export default async function CourriersPage({ searchParams }: { searchParams: Pr
                 </Link>
               ))}
             </div>
-            <form action="/courriers" className="flex flex-wrap gap-2">
+            <form action="/courriers" className="flex flex-col gap-2">
               {status && <input type="hidden" name="statut" value={status} />}
               {overdue && <input type="hidden" name="retard" value="1" />}
-              <label className="flex min-h-[42px] flex-1 basis-56 items-center gap-2 rounded-xl bg-page px-3.5 text-muted">
-                <Search className="size-[17px]" aria-hidden />
-                <span className="sr-only">Rechercher</span>
-                <input name="q" defaultValue={q} placeholder="Référence, correspondant, objet…" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" />
-              </label>
-              <label className="sr-only" htmlFor="sens">Sens</label>
-              <select id="sens" name="sens" defaultValue={direction ?? ""} className="min-h-[42px] rounded-xl border border-line-strong bg-white px-3 text-sm font-semibold">
-                <option value="">Entrants et sortants</option>
-                <option value="ENTRANT">Entrants</option>
-                <option value="SORTANT">Sortants</option>
-              </select>
-              <button type="submit" className="btn-secondary min-h-[42px]">Filtrer</button>
+              <div className="flex flex-wrap gap-2">
+                <label className="flex min-h-[42px] flex-1 basis-56 items-center gap-2 rounded-xl bg-page px-3.5 text-muted">
+                  <Search className="size-[17px]" aria-hidden />
+                  <span className="sr-only">Rechercher</span>
+                  <input name="q" defaultValue={q} placeholder="Référence, correspondant, objet…" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" />
+                </label>
+                <label className="sr-only" htmlFor="sens">Sens</label>
+                <select id="sens" name="sens" defaultValue={direction ?? ""} className="min-h-[42px] rounded-xl border border-line-strong bg-white px-3 text-sm font-semibold">
+                  <option value="">Entrants et sortants</option>
+                  <option value="ENTRANT">Entrants</option>
+                  <option value="SORTANT">Sortants</option>
+                </select>
+                <button type="submit" className="btn-secondary min-h-[42px]">Filtrer</button>
+              </div>
+              <details open={advanced} className="group">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-lg py-1 text-[13px] font-bold text-brand-700 hover:text-brand-900">
+                  <SlidersHorizontal className="size-4" aria-hidden />
+                  Plus de filtres{advanced ? " (actifs)" : ""}
+                </summary>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Type
+                    <select name="type" defaultValue={f.type ?? ""} className="min-h-[42px] rounded-xl border border-line-strong bg-white px-3 text-sm font-semibold text-ink">
+                      <option value="">Tous les types</option>
+                      {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Service
+                    <select name="service" defaultValue={f.departmentId ?? ""} className="min-h-[42px] rounded-xl border border-line-strong bg-white px-3 text-sm font-semibold text-ink">
+                      <option value="">Tous les services</option>
+                      {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Du
+                    <input type="date" name="du" defaultValue={filters.du} className="min-h-[42px] rounded-xl border border-line-strong bg-white px-3 text-sm text-ink" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-semibold text-muted">Au
+                    <input type="date" name="au" defaultValue={filters.au} className="min-h-[42px] rounded-xl border border-line-strong bg-white px-3 text-sm text-ink" />
+                  </label>
+                </div>
+                {advanced && (
+                  <Link href={hrefWith({ statut: status, retard: overdue ? "1" : undefined }, {})} className="mt-2 inline-block text-[13px] font-semibold text-muted underline hover:text-ink">
+                    Effacer les filtres
+                  </Link>
+                )}
+              </details>
             </form>
           </div>
 
@@ -134,7 +175,7 @@ export default async function CourriersPage({ searchParams }: { searchParams: Pr
                       return (
                         <tr key={r.id} className={clsx("border-t border-[#EEF1F6] transition-colors hover:bg-[#F6F8FB]", active && "bg-[#EEF8F3] shadow-[inset_3px_0_0_var(--color-brand-600)]")}>
                           <td className="whitespace-nowrap px-[22px] py-[15px] align-top">
-                            <Link href={hrefWith(filters, { id: r.id })} className="font-bold hover:text-brand-700" aria-current={active ? "true" : undefined}>
+                            <Link href={hrefWith(pageParams, { id: r.id })} className="font-bold hover:text-brand-700" aria-current={active ? "true" : undefined}>
                               {r.reference}
                             </Link>
                             <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
@@ -172,7 +213,7 @@ export default async function CourriersPage({ searchParams }: { searchParams: Pr
               <ul className="mt-4 flex flex-col md:hidden">
                 {rows.map((r) => (
                   <li key={r.id} className="border-t border-[#EEF1F6]">
-                    <Link href={hrefWith(filters, { id: r.id })} className="flex flex-col gap-1.5 px-5 py-4 active:bg-soft">
+                    <Link href={hrefWith(pageParams, { id: r.id })} className="flex flex-col gap-1.5 px-5 py-4 active:bg-soft">
                       <span className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold">{r.reference}</span>
                         <StatusBadge status={r.status} />
@@ -192,13 +233,40 @@ export default async function CourriersPage({ searchParams }: { searchParams: Pr
               </ul>
             </>
           )}
+
+          {matching > 0 && (
+            <nav aria-label="Pagination" className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#EEF1F6] px-5 pt-4 md:px-[22px]">
+              <span className="text-sm text-muted">
+                {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, matching)} sur {matching}
+              </span>
+              {pages > 1 && (
+                <span className="flex items-center gap-2">
+                  {page > 1 ? (
+                    <Link href={hrefWith(filters, { page: page - 1 > 1 ? String(page - 1) : undefined })} className="btn-secondary min-h-10 px-3" rel="prev">
+                      <ChevronLeft className="size-4" aria-hidden />Précédent
+                    </Link>
+                  ) : (
+                    <span className="btn-secondary min-h-10 px-3 opacity-50" aria-disabled="true"><ChevronLeft className="size-4" aria-hidden />Précédent</span>
+                  )}
+                  <span className="text-sm font-semibold">Page {page} / {pages}</span>
+                  {page < pages ? (
+                    <Link href={hrefWith(filters, { page: String(page + 1) })} className="btn-secondary min-h-10 px-3" rel="next">
+                      Suivant<ChevronRight className="size-4" aria-hidden />
+                    </Link>
+                  ) : (
+                    <span className="btn-secondary min-h-10 px-3 opacity-50" aria-disabled="true">Suivant<ChevronRight className="size-4" aria-hidden /></span>
+                  )}
+                </span>
+              )}
+            </nav>
+          )}
         </section>
 
         {/* Détail */}
         {selected && (
           <div className={clsx("min-w-0 flex-[1_1_340px]", !sp.id && "hidden lg:block")}>
             {sp.id && (
-              <Link href={hrefWith(filters, { id: undefined })} className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-brand-700 lg:hidden">
+              <Link href={hrefWith(pageParams, { id: undefined })} className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-brand-700 lg:hidden">
                 <ChevronLeft className="size-4" strokeWidth={2.2} aria-hidden />
                 Tous les courriers
               </Link>
