@@ -94,6 +94,18 @@ export const courrierStatusEnum = pgEnum("courrier_status", [
   "TRAITE",
   "ARCHIVE",
 ]);
+export const courrierTypeEnum = pgEnum("courrier_type", [
+  "LETTRE",
+  "FACTURE",
+  "CONVOCATION",
+  "INVITATION",
+  "DEMANDE",
+  "RECLAMATION",
+  "CONTRAT",
+  "NOTE",
+  "AUTRE",
+]);
+export const courrierChannelEnum = pgEnum("courrier_channel", ["POSTE", "MAIN_PROPRE", "EMAIL", "COURSIER", "AUTRE"]);
 export const courrierPriorityEnum = pgEnum("courrier_priority", ["NORMALE", "URGENTE"]);
 export const courrierEventTypeEnum = pgEnum("courrier_event_type", [
   "CREATED",
@@ -117,6 +129,11 @@ export const courriers = pgTable(
     correspondent: text("correspondent").notNull(),
     subject: text("subject").notNull(),
     summary: text("summary"),
+    type: courrierTypeEnum("type").notNull().default("LETTRE"),
+    /** Mode de réception (entrant) ou d'envoi (sortant). */
+    channel: courrierChannelEnum("channel").notNull().default("POSTE"),
+    /** Référence portée par le correspondant sur son propre courrier. */
+    externalReference: text("external_reference"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
     status: courrierStatusEnum("status").notNull().default("A_TRAITER"),
     priority: courrierPriorityEnum("priority").notNull().default("NORMALE"),
@@ -191,6 +208,29 @@ export const courrierEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("courrier_events_courrier_idx").on(t.courrierId)],
+);
+
+// ---------- Notifications ----------
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Module à l'origine (ex. « courriers »). */
+    moduleKey: text("module_key").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    href: text("href"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
 );
 
 // ---------- Portail ----------
@@ -275,4 +315,6 @@ export type CourrierStatus = (typeof courrierStatusEnum.enumValues)[number];
 export type CourrierDirection = (typeof courrierDirectionEnum.enumValues)[number];
 export type Role = (typeof roleEnum.enumValues)[number];
 export type Department = typeof departments.$inferSelect;
+export type CourrierType = (typeof courrierTypeEnum.enumValues)[number];
+export type CourrierChannel = (typeof courrierChannelEnum.enumValues)[number];
 export type CourrierAttachment = typeof courrierAttachments.$inferSelect;

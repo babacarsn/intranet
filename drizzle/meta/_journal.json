@@ -15,6 +15,13 @@
       "when": 1796445454411,
       "tag": "0001_lot_a",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796446368112,
+      "tag": "0002_lot_b",
+      "breakpoints": true
     }
   ]
 }
