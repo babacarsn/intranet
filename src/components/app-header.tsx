@@ -23,18 +23,18 @@ export function AppHeader({ user, notifications = 0 }: { user: CurrentUser; noti
         </Link>
       </div>
       <div className="flex items-center gap-1.5 sm:gap-4">
-        <button
-          type="button"
-          aria-label={`Notifications, ${notifications} nouvelles`}
+        <Link
+          href="/notifications"
+          aria-label={notifications ? `Notifications, ${notifications} non lue${notifications > 1 ? "s" : ""}` : "Notifications"}
           className="relative grid size-11 place-items-center rounded-xl hover:bg-white/10 transition-colors"
         >
           <Bell className="size-6" strokeWidth={1.8} aria-hidden />
           {notifications > 0 && (
             <span className="absolute right-1 top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E5383B] px-1 text-[11px] font-bold">
-              {notifications}
+              {notifications > 99 ? "99+" : notifications}
             </span>
           )}
-        </button>
+        </Link>
         <UserMenu name={user.name ?? ""} jobTitle={user.jobTitle} role={user.role} />
       </div>
     </header>

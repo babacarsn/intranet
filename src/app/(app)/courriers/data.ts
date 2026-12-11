@@ -2,9 +2,9 @@
 // l'organisation de l'utilisateur. Les collaborateurs ne voient que les courriers
 // qui les concernent : enregistrés par eux, affectés à eux, à leur service, ou en copie.
 import "server-only";
-import { and, asc, count, desc, eq, exists, ilike, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { CourrierDirection, CourrierStatus } from "@/db/schema";
+import type { CourrierDirection, CourrierStatus, CourrierType } from "@/db/schema";
 import { canManage, type CurrentUser } from "@/lib/session";
 import { STATUSES } from "./status-meta";
 export { STATUS_META, STATUSES, DIRECTION_LABEL } from "./status-meta";
@@ -43,26 +43,65 @@ export function visibilityFilter(user: CurrentUser): SQL {
 
 const overdueCond = () => and(inArray(c.status, OPEN_STATUSES), isNotNull(c.dueAt), lt(c.dueAt, new Date()))!;
 
-export type ListFilters = { status?: CourrierStatus; direction?: CourrierDirection; q?: string; overdue?: boolean };
+export type ListFilters = {
+  status?: CourrierStatus;
+  direction?: CourrierDirection;
+  q?: string;
+  overdue?: boolean;
+  type?: CourrierType;
+  departmentId?: string;
+  /** Bornes de date (incluses), sur la date de réception / d'envoi. */
+  from?: Date;
+  to?: Date;
+};
 
-export async function listCourriers(user: CurrentUser, f: ListFilters) {
+export const PAGE_SIZE = 25;
+
+function listConditions(user: CurrentUser, f: ListFilters) {
   const conds: SQL[] = [visibilityFilter(user)];
   if (f.status) conds.push(eq(c.status, f.status));
   if (f.direction) conds.push(eq(c.direction, f.direction));
   if (f.overdue) conds.push(overdueCond());
+  if (f.type) conds.push(eq(c.type, f.type));
+  if (f.departmentId) conds.push(eq(c.departmentId, f.departmentId));
+  if (f.from) conds.push(gte(c.receivedAt, f.from));
+  if (f.to) conds.push(lt(c.receivedAt, new Date(f.to.getTime() + 86400_000)));
   if (f.q) {
     const like = `%${f.q}%`;
-    conds.push(or(ilike(c.reference, like), ilike(c.correspondent, like), ilike(c.subject, like))!);
+    conds.push(or(ilike(c.reference, like), ilike(c.correspondent, like), ilike(c.subject, like), ilike(c.externalReference, like))!);
   }
+  return and(...conds);
+}
+
+export async function listCourriers(user: CurrentUser, f: ListFilters, page = 1, pageSize = PAGE_SIZE) {
+  const where = listConditions(user, f);
+  const [rows, [total]] = await Promise.all([
+    db.query.courriers.findMany({
+      where,
+      orderBy: [desc(c.receivedAt), desc(c.reference)],
+      with: {
+        assignee: { columns: { id: true, name: true } },
+        department: { columns: { name: true } },
+        attachments: { columns: { id: true } },
+      },
+      limit: pageSize,
+      offset: (Math.max(1, page) - 1) * pageSize,
+    }),
+    db.select({ n: count() }).from(c).where(where),
+  ]);
+  return { rows, total: Number(total?.n ?? 0) };
+}
+
+/** Toutes les lignes correspondant aux filtres (registre, exports), sans pagination. */
+export async function listForRegister(user: CurrentUser, f: ListFilters, max = 5000) {
   return db.query.courriers.findMany({
-    where: and(...conds),
-    orderBy: [desc(c.receivedAt), desc(c.createdAt)],
+    where: listConditions(user, f),
+    orderBy: [asc(c.receivedAt), asc(c.reference)],
     with: {
-      assignee: { columns: { id: true, name: true } },
+      assignee: { columns: { name: true } },
       department: { columns: { name: true } },
-      attachments: { columns: { id: true } },
     },
-    limit: 200,
+    limit: max,
   });
 }
 

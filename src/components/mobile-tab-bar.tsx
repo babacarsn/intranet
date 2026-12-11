@@ -8,12 +8,12 @@ import clsx from "clsx";
 const TABS = [
   { href: "/", label: "Accueil", icon: House, match: (p: string) => p === "/" },
   { href: "/#applications", label: "Applications", icon: LayoutGrid, match: (p: string) => p.startsWith("/m/") || p.startsWith("/courriers") },
-  { href: "/#actualites", label: "Alertes", icon: Bell, match: () => false },
+  { href: "/notifications", label: "Alertes", icon: Bell, match: (p: string) => p.startsWith("/notifications") },
   { href: "/#profil", label: "Profil", icon: User, match: () => false },
   { href: "/#plus", label: "Plus", icon: Ellipsis, match: () => false },
 ];
 
-export function MobileTabBar() {
+export function MobileTabBar({ unread = 0 }: { unread?: number }) {
   const pathname = usePathname();
   return (
     <nav
@@ -32,8 +32,16 @@ export function MobileTabBar() {
               active ? "font-extrabold text-brand-600" : "font-semibold text-[#3B465C]",
             )}
           >
-            <Icon className="size-[22px]" strokeWidth={1.9} aria-hidden />
+            <span className="relative">
+              <Icon className="size-[22px]" strokeWidth={1.9} aria-hidden />
+              {label === "Alertes" && unread > 0 && (
+                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#E5383B] px-1 text-[10px] font-bold text-white">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </span>
             {label}
+            {label === "Alertes" && unread > 0 && <span className="sr-only">, {unread} non lues</span>}
             {active && <span className="absolute -bottom-1.5 h-[3px] w-9 rounded-full bg-brand-600" />}
           </Link>
         );
