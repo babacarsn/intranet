@@ -8,7 +8,8 @@ import { db, schema } from "@/db";
 import { canManage, requireModule, type CurrentUser } from "@/lib/session";
 import { formatDate } from "@/lib/format";
 import { notify } from "@/lib/notifications";
-import { ALLOWED_TYPES, MAX_FILE_SIZE, MAX_FILES_PER_UPLOAD, MAX_UPLOAD_TOTAL, deleteObject, deletePrefix, putObject, sniffMatches } from "@/lib/storage";
+import { deleteObject, deletePrefix, putObject } from "@/lib/storage";
+import { prepareFiles, type PreparedFile } from "@/lib/uploads";
 import {
   canChangeStatus,
   canDelete,
@@ -117,30 +118,12 @@ async function checkRefs(user: CurrentUser, d: { assigneeId?: string; department
 
 // ---------- Pièces jointes ----------
 
-type PreparedFile = { name: string; mime: string; buf: Buffer };
-
-async function prepareFiles(formData: FormData): Promise<{ files: PreparedFile[] } | { error: string }> {
-  const raw = formData.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
-  if (raw.length > MAX_FILES_PER_UPLOAD) return { error: `${MAX_FILES_PER_UPLOAD} fichiers maximum à la fois.` };
-  if (raw.reduce((n, f) => n + f.size, 0) > MAX_UPLOAD_TOTAL) return { error: "25 Mo maximum par envoi." };
-  const files: PreparedFile[] = [];
-  for (const f of raw) {
-    if (f.size > MAX_FILE_SIZE) return { error: `« ${f.name} » dépasse 10 Mo.` };
-    if (!ALLOWED_TYPES[f.type]) return { error: `« ${f.name} » : format non accepté (PDF, image ou Word).` };
-    const buf = Buffer.from(await f.arrayBuffer());
-    if (!sniffMatches(f.type, buf)) return { error: `« ${f.name} » semble corrompu ou n’est pas du type annoncé.` };
-    const name = f.name.replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 180) || `fichier.${ALLOWED_TYPES[f.type]}`;
-    files.push({ name, mime: f.type, buf });
-  }
-  return { files };
-}
-
 /** Écrit les fichiers puis les enregistre en base ; nettoie le disque si la base échoue. */
 async function storeFiles(tx: Tx, user: CurrentUser, courrierId: string, files: PreparedFile[]) {
   const written: string[] = [];
   try {
     for (const f of files) {
-      const key = `${user.orgId}/courriers/${courrierId}/${crypto.randomUUID()}.${ALLOWED_TYPES[f.mime]}`;
+      const key = `${user.orgId}/courriers/${courrierId}/${crypto.randomUUID()}.${f.ext}`;
       await putObject(key, f.buf);
       written.push(key);
       await tx.insert(schema.courrierAttachments).values({

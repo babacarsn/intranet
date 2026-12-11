@@ -38,7 +38,7 @@ export const MODULES: ModuleDef[] = [
   { key: "support", name: "Support technique", shortName: "Support", description: "Déclarez un incident et suivez le traitement de vos demandes.", color: "#C13B3B", href: "/m/support", ready: false },
   { key: "logistique", name: "Logistique", shortName: "Logistique", description: "Gérez les véhicules, les équipements et leurs réservations.", color: "#3F5A8A", href: "/m/logistique", ready: false },
   { key: "pilotage", name: "Pilotage", shortName: "Pilotage", description: "Consultez les rapports et les indicateurs clés de l’entreprise.", color: "#2B6CB0", href: "/m/pilotage", ready: false },
-  { key: "workflows", name: "Workflows", shortName: "Workflows", description: "Créez les circuits de validation et suivez chaque demande.", color: "#1F8A5B", href: "/m/workflows", ready: false },
+  { key: "workflows", name: "Workflows", shortName: "Workflows", description: "Créez les circuits de validation et suivez chaque demande.", color: "#1F8A5B", href: "/workflows", ready: true },
 ];
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);
