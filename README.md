@@ -1,36 +1,85 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Intranet — plateforme multi-entreprises
 
-## Getting Started
+Intranet SaaS qui réunit toutes les applications d’une entreprise (courriers, documents, RH, finance…) derrière une seule connexion. Chaque organisation cliente a ses utilisateurs, ses rôles et ses modules activés.
 
-First, run the development server:
+## Stack
+
+- **Next.js 15** (App Router, Server Components, Server Actions) + **TypeScript**
+- **Tailwind CSS v4** : design system vert émeraude dans `src/app/globals.css`
+- **PostgreSQL** + **Drizzle ORM** (migrations SQL dans `drizzle/`)
+- **Auth.js v5** : connexion e-mail et mot de passe (bcrypt), sessions JWT
+- **Zod** pour la validation, **lucide-react** pour les icônes
+
+## Démarrage
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env            # puis renseignez AUTH_SECRET (npx auth secret)
+docker compose up -d            # PostgreSQL 16 sur le port 5432
+npm install
+npm run db:migrate              # crée les tables
+npm run db:seed                 # données de démonstration
+npm run dev                     # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Comptes de démonstration (mot de passe `Demo2026!`) :
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Compte | Rôle | Accès |
+|---|---|---|
+| `admin@demo.sn` | Administrateur | Tous les modules, voit et gère tous les courriers |
+| `awa@demo.sn` | Responsable | Courriers (affectation, statuts), Documents, Communication, Workflows, Pilotage |
+| `moussa@demo.sn` | Collaborateur | Courriers (uniquement les siens), Communication, Support |
+| `fatou@demo.sn` | Collaborateur | Finance, Courriers, Documents, Communication |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+| Commande | Rôle |
+|---|---|
+| `npm run dev` / `build` / `start` | Développement, build et production |
+| `npm run db:generate` | Génère une migration après modification de `src/db/schema.ts` |
+| `npm run db:migrate` | Applique les migrations |
+| `npm run db:seed` | Réinitialise les données de démonstration (**efface la base**) |
+| `npm run db:studio` | Explorateur de base Drizzle Studio |
 
-To learn more about Next.js, take a look at the following resources:
+## Architecture
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+src/
+  auth.ts, auth.config.ts     Auth.js (config Edge pour le middleware + vérification bcrypt)
+  middleware.ts               Toutes les pages exigent une session, sauf /connexion
+  db/schema.ts                Schéma : organizations, users, modules, courriers, historique…
+  db/seed.ts                  Données de démonstration
+  lib/modules.ts              Catalogue des 12 modules (nom, couleur, route, prêt ou non)
+  lib/session.ts              Utilisateur courant, modules accessibles, garde requireModule()
+  app/connexion/              Page de connexion
+  app/(app)/                  Pages connectées (bandeau + en-tête + barre d’onglets mobile)
+    page.tsx                  Portail : bannière, accès rapides, événements, actualités
+    courriers/                Module Courriers (liste, filtres, détail, création, actions)
+    m/[slug]/                 Page « bientôt disponible » des modules non développés
+    recherche/                Recherche globale (applications et courriers)
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Multi-entreprises et droits
 
-## Deploy on Vercel
+- Chaque ligne métier porte un `org_id`. Toutes les requêtes filtrent par l’organisation de la session.
+- Un module est visible si **l’organisation l’a activé** (`organization_modules`) **et** si l’utilisateur y a droit (`module_permissions`). Les `ADMIN` voient tous les modules activés.
+- Un module interdit renvoie une 404 (on ne révèle pas son existence).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Module Courriers
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Références automatiques `CE-AAAA-0001` (entrant) / `CS-AAAA-0001` (sortant), protégées contre les doublons par un verrou PostgreSQL.
+- Statuts : À traiter → En cours → Traité → Archivé. L’affectation fait passer automatiquement un courrier « À traiter » en « En cours ».
+- Les responsables et administrateurs voient tout et affectent. Les collaborateurs voient les courriers qu’ils ont enregistrés ou qui leur sont affectés, et peuvent changer le statut de ceux qui leur sont affectés.
+- Chaque action est tracée dans l’historique, avec des commentaires libres.
+
+## Ajouter un module
+
+1. Passer `ready: true` et une vraie `href` dans `src/lib/modules.ts`.
+2. Ajouter les tables dans `src/db/schema.ts`, puis `npm run db:generate && npm run db:migrate`.
+3. Créer `src/app/(app)/<module>/page.tsx` en commençant par `await requireModule("<clé>")`, puis réutiliser `ModuleHero`, `StatCard` et les classes `card`, `btn-primary`, `input`.
+
+## Prochaines étapes suggérées
+
+- Pièces jointes (scans PDF) sur les courriers, stockées sur un stockage S3 compatible
+- Administration : gestion des utilisateurs, des droits et des modules par organisation
+- Notifications réelles (cloche) et e-mails d’affectation
+- Modules suivants : Workflows, RH/congés, Gestion documentaire
