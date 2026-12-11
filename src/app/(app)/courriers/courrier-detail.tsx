@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Paperclip,
   Pencil,
+  Printer,
   Send,
   UserPlus,
   Users,
@@ -30,7 +31,7 @@ import {
   listOrgUsers,
   type CourrierDetailData,
 } from "./data";
-import { DIRECTION_LABEL } from "./status-meta";
+import { CHANNEL_LABEL, DIRECTION_LABEL, TYPE_LABEL } from "./status-meta";
 import { StatusBadge } from "./status-badge";
 import { SubmitButton } from "./submit-button";
 import { AttachmentUpload } from "./attachment-upload";
@@ -92,6 +93,10 @@ export function CourrierDetail({ courrier: c, user, users }: { courrier: Courrie
           )}
         </div>
       )}
+      <Link href={`/courriers/${c.id}/bordereau`} className="-mt-2 flex items-center gap-1.5 self-start text-sm font-semibold text-brand-700 hover:text-brand-900">
+        <Printer className="size-4" aria-hidden />
+        Bordereau de transmission
+      </Link>
 
       {/* Liens réponse */}
       {(c.inReplyTo || c.replies.length > 0) && (
@@ -115,6 +120,9 @@ export function CourrierDetail({ courrier: c, user, users }: { courrier: Courrie
         {[
           ["Correspondant", c.correspondent],
           ["Sens", DIRECTION_LABEL[c.direction]],
+          ["Type", TYPE_LABEL[c.type]],
+          [c.direction === "ENTRANT" ? "Reçu par" : "Envoyé par", CHANNEL_LABEL[c.channel]],
+          ...(c.externalReference ? [["Réf. du correspondant", c.externalReference]] : []),
           [c.direction === "ENTRANT" ? "Reçu le" : "Envoyé le", formatDate(c.receivedAt)],
           ["Échéance", c.dueAt ? formatDate(c.dueAt) : "Aucune"],
           ["Service", c.department?.name ?? "Aucun"],

@@ -5,6 +5,7 @@ import { useActionState, useMemo, useState } from "react";
 import clsx from "clsx";
 import { Paperclip, Search, X } from "lucide-react";
 import type { FormState } from "./actions";
+import { CHANNEL_LABEL, CHANNELS, TYPE_LABEL, TYPES } from "./status-meta";
 
 type Option = { id: string; name: string; jobTitle?: string | null };
 
@@ -13,6 +14,9 @@ export type CourrierFormValues = {
   correspondent: string;
   subject: string;
   summary: string;
+  type: string;
+  channel: string;
+  externalReference: string;
   receivedAt: string;
   dueAt: string;
   priority: "NORMALE" | "URGENTE";
@@ -105,6 +109,25 @@ export function CourrierForm({
           <label htmlFor="receivedAt" className="label">{v.direction === "SORTANT" ? "Date d’envoi" : "Date de réception"}</label>
           <input id="receivedAt" name="receivedAt" type="date" required defaultValue={v.receivedAt} className={input("receivedAt")} aria-invalid={!!fe.receivedAt} />
           <FieldError id="err-receivedAt" msg={fe.receivedAt} />
+        </div>
+      </div>
+
+      <div className="grid gap-5 md:grid-cols-3">
+        <div>
+          <label htmlFor="type" className="label">Type</label>
+          <select id="type" name="type" defaultValue={v.type} className="input">
+            {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="channel" className="label">{v.direction === "SORTANT" ? "Mode d’envoi" : "Mode de réception"}</label>
+          <select id="channel" name="channel" defaultValue={v.channel} className="input">
+            {CHANNELS.map((t) => <option key={t} value={t}>{CHANNEL_LABEL[t]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="externalReference" className="label">Réf. du correspondant <span className="font-normal text-muted">(facult.)</span></label>
+          <input id="externalReference" name="externalReference" defaultValue={v.externalReference} maxLength={100} className="input" placeholder="Ex. N° 452/MD/2026" />
         </div>
       </div>
 

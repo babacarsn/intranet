@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { canManage, requireModule, type CurrentUser } from "@/lib/session";
 import { formatDate } from "@/lib/format";
+import { notify } from "@/lib/notifications";
 import { ALLOWED_TYPES, MAX_FILE_SIZE, MAX_FILES_PER_UPLOAD, MAX_UPLOAD_TOTAL, deleteObject, deletePrefix, putObject, sniffMatches } from "@/lib/storage";
 import {
   canChangeStatus,
@@ -18,6 +19,8 @@ import {
   STATUS_META,
   STATUSES,
 } from "./data";
+import { CHANNEL_LABEL, CHANNELS, TYPE_LABEL, TYPES } from "./status-meta";
+import type { CourrierChannel, CourrierType } from "@/db/schema";
 
 export type FormState =
   | { error?: string; fieldErrors?: Record<string, string>; values?: Record<string, string | string[]>; ok?: boolean }
@@ -37,6 +40,14 @@ const courrierSchema = z.object({
   correspondent: z.string().trim().min(2, "Indiquez le correspondant.").max(200),
   subject: z.string().trim().min(3, "Indiquez l’objet du courrier.").max(300),
   summary: z.string().trim().max(5000).optional(),
+  type: z.enum(TYPES as [CourrierType, ...CourrierType[]]),
+  channel: z.enum(CHANNELS as [CourrierChannel, ...CourrierChannel[]]),
+  externalReference: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .transform((v) => v || null),
   receivedAt: z.coerce.date({ message: "Date invalide." }),
   dueAt: z
     .string()
@@ -57,12 +68,18 @@ const courrierSchema = z.object({
   inReplyToId: optionalId,
 });
 
-const FIELDS = ["direction", "correspondent", "subject", "summary", "receivedAt", "dueAt", "priority", "assigneeId", "departmentId", "inReplyToId"];
+const FIELDS = ["direction", "correspondent", "subject", "summary", "type", "channel", "externalReference", "receivedAt", "dueAt", "priority", "assigneeId", "departmentId", "inReplyToId"];
 
 function readForm(formData: FormData) {
   const values: Record<string, string | string[]> = Object.fromEntries(FIELDS.map((k) => [k, String(formData.get(k) ?? "")]));
   values.copies = formData.getAll("copies").map(String);
-  const parsed = courrierSchema.safeParse({ ...values, priority: values.priority || "NORMALE", summary: values.summary || undefined });
+  const parsed = courrierSchema.safeParse({
+    ...values,
+    priority: values.priority || "NORMALE",
+    type: values.type || "LETTRE",
+    channel: values.channel || "POSTE",
+    summary: values.summary || undefined,
+  });
   if (parsed.success) {
     if (parsed.data.dueAt && parsed.data.dueAt < parsed.data.receivedAt) {
       return { values, error: { error: "Vérifiez les champs en rouge.", fieldErrors: { dueAt: "L’échéance doit être après la date du courrier." }, values } as FormState };
@@ -188,7 +205,7 @@ export async function createCourrier(_prev: FormState, formData: FormData): Prom
   const prepared = await prepareFiles(formData);
   if ("error" in prepared) return { error: prepared.error, values };
 
-  const id = await db.transaction(async (tx) => {
+  const { id, reference, copies } = await db.transaction(async (tx) => {
     const reference = await nextReference(tx, user.orgId, data.direction, data.receivedAt);
     const [row] = await tx
       .insert(schema.courriers)
@@ -199,6 +216,9 @@ export async function createCourrier(_prev: FormState, formData: FormData): Prom
         correspondent: data.correspondent,
         subject: data.subject,
         summary: data.summary ?? null,
+        type: data.type,
+        channel: data.channel,
+        externalReference: data.externalReference,
         receivedAt: data.receivedAt,
         dueAt: data.dueAt,
         priority: data.priority,
@@ -230,11 +250,27 @@ export async function createCourrier(_prev: FormState, formData: FormData): Prom
         await tx.insert(schema.courrierEvents).values({ courrierId: original.id, type: "STATUS_CHANGED", message: `Statut : ${STATUS_META.TRAITE.label}`, authorId: user.id });
       }
     }
-    return row.id;
+    return { id: row.id, reference, copies };
   });
 
+  const href = `/courriers?id=${id}`;
+  const body = `${data.subject} — ${data.correspondent}`;
+  await notify({ orgId: user.orgId, userIds: [data.assigneeId], actorId: user.id, moduleKey: "courriers", title: `Courrier affecté : ${reference}`, body, href });
+  await notify({ orgId: user.orgId, userIds: copies, actorId: user.id, moduleKey: "courriers", title: `Vous êtes en copie : ${reference}`, body, href });
+  if (original) {
+    await notify({
+      orgId: user.orgId,
+      userIds: [original.assigneeId, original.createdById],
+      actorId: user.id,
+      moduleKey: "courriers",
+      title: `Réponse enregistrée pour ${original.reference}`,
+      body: `${reference} — ${data.subject}`,
+      href: `/courriers?id=${original.id}`,
+    });
+  }
+
   revalidatePath("/courriers");
-  redirect(`/courriers?id=${id}`);
+  redirect(href);
 }
 
 // ---------- Modification ----------
@@ -263,6 +299,9 @@ export async function updateCourrier(courrierId: string, _prev: FormState, formD
   if (current.correspondent !== data.correspondent) changes.push("correspondant");
   if (current.subject !== data.subject) changes.push("objet");
   if (!same(current.summary, data.summary)) changes.push("résumé");
+  if (current.type !== data.type) changes.push(`type : ${TYPE_LABEL[data.type]}`);
+  if (current.channel !== data.channel) changes.push(`mode : ${CHANNEL_LABEL[data.channel]}`);
+  if (!same(current.externalReference, data.externalReference)) changes.push("référence du correspondant");
   if (current.receivedAt.getTime() !== data.receivedAt.getTime()) changes.push("date");
   if ((current.dueAt?.getTime() ?? null) !== (data.dueAt?.getTime() ?? null)) {
     changes.push(data.dueAt ? `échéance au ${formatDate(data.dueAt)}` : "échéance retirée");
@@ -288,6 +327,9 @@ export async function updateCourrier(courrierId: string, _prev: FormState, formD
         correspondent: data.correspondent,
         subject: data.subject,
         summary: data.summary ?? null,
+        type: data.type,
+        channel: data.channel,
+        externalReference: data.externalReference,
         receivedAt: data.receivedAt,
         dueAt: data.dueAt,
         priority: data.priority,
@@ -314,8 +356,15 @@ export async function updateCourrier(courrierId: string, _prev: FormState, formD
     }
   });
 
+  const href = `/courriers?id=${courrierId}`;
+  const body = `${data.subject} — ${data.correspondent}`;
+  if (assigneeChanged) {
+    await notify({ orgId: user.orgId, userIds: [data.assigneeId], actorId: user.id, moduleKey: "courriers", title: `Courrier affecté : ${current.reference}`, body, href });
+  }
+  await notify({ orgId: user.orgId, userIds: added, actorId: user.id, moduleKey: "courriers", title: `Vous êtes en copie : ${current.reference}`, body, href });
+
   revalidatePath("/courriers");
-  redirect(`/courriers?id=${courrierId}`);
+  redirect(href);
 }
 
 // ---------- Suppression ----------
@@ -389,6 +438,15 @@ export async function assignCourrier(courrierId: string, formData: FormData) {
     await tx.delete(schema.courrierCopies).where(and(eq(schema.courrierCopies.courrierId, current.id), eq(schema.courrierCopies.userId, assignee.id)));
     await tx.insert(schema.courrierEvents).values({ courrierId: current.id, type: "ASSIGNED", message: `Affecté à ${assignee.name}`, authorId: user.id });
   });
+  await notify({
+    orgId: user.orgId,
+    userIds: [assignee.id],
+    actorId: user.id,
+    moduleKey: "courriers",
+    title: `Courrier affecté : ${current.reference}`,
+    body: `${current.subject} — ${current.correspondent}`,
+    href: `/courriers?id=${current.id}`,
+  });
   revalidatePath("/courriers");
 }
 
@@ -404,6 +462,17 @@ export async function changeStatus(courrierId: string, formData: FormData) {
     await tx.update(schema.courriers).set({ status }).where(eq(schema.courriers.id, current.id));
     await tx.insert(schema.courrierEvents).values({ courrierId: current.id, type: "STATUS_CHANGED", message: `Statut : ${STATUS_META[status].label}`, authorId: user.id });
   });
+  if (status === "TRAITE") {
+    await notify({
+      orgId: user.orgId,
+      userIds: [current.createdById, current.assigneeId],
+      actorId: user.id,
+      moduleKey: "courriers",
+      title: `${current.reference} est traité`,
+      body: current.subject,
+      href: `/courriers?id=${current.id}`,
+    });
+  }
   revalidatePath("/courriers");
 }
 
@@ -414,5 +483,14 @@ export async function addComment(courrierId: string, formData: FormData) {
   const current = await getCourrier(user, courrierId);
   if (!current) throw new Error("Courrier introuvable.");
   await db.insert(schema.courrierEvents).values({ courrierId: current.id, type: "COMMENT", message: message.data, authorId: user.id });
+  await notify({
+    orgId: user.orgId,
+    userIds: [current.assigneeId, current.createdById, ...current.copies.map((x) => x.userId)],
+    actorId: user.id,
+    moduleKey: "courriers",
+    title: `Nouveau commentaire sur ${current.reference}`,
+    body: `${user.name} : ${message.data.slice(0, 140)}`,
+    href: `/courriers?id=${current.id}`,
+  });
   revalidatePath("/courriers");
 }
