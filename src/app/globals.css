@@ -1,26 +1,66 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Design system de l'intranet (vert émeraude) */
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-brand-50: #e9f6f0;
+  --color-brand-100: #ddf5ea;
+  --color-brand-200: #b7f0d8;
+  --color-brand-300: #6ee7b7;
+  --color-brand-500: #14a37a;
+  --color-brand-600: #0f8a65;
+  --color-brand-700: #0b6b4f;
+  --color-brand-800: #0a5c44;
+  --color-brand-900: #06392b;
+
+  --color-ink: #0e1a35;
+  --color-body: #2a3550;
+  --color-muted: #55617a;
+  --color-line: #e9edf5;
+  --color-line-strong: #dce2ec;
+  --color-page: #f4f6fb;
+  --color-soft: #f2f5fa;
+
+  --shadow-card: 0 2px 8px rgb(10 40 30 / 0.04);
+  --shadow-lift: 0 14px 30px rgb(10 40 30 / 0.1);
+  --shadow-hero: 0 20px 40px rgb(6 57 43 / 0.22);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-page text-ink font-sans;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility card {
+  @apply bg-white border border-line rounded-3xl shadow-card;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed;
+}
+@utility btn-primary {
+  @apply btn bg-brand-600 text-white hover:bg-brand-700;
+}
+@utility btn-secondary {
+  @apply btn bg-white text-ink border border-line-strong hover:bg-soft;
+}
+@utility input {
+  @apply w-full min-h-11 px-3.5 rounded-xl border border-line-strong bg-white text-ink text-[15px] placeholder:text-muted/80 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15;
+}
+@utility label {
+  @apply block text-sm font-semibold text-ink mb-1.5;
+}
+
+.band {
+  background:
+    radial-gradient(600px 300px at 90% 0%, rgb(110 231 183 / 0.35), rgb(110 231 183 / 0) 70%),
+    linear-gradient(160deg, #0a5c44 0%, #0f8a65 55%, #14a37a 100%);
 }
