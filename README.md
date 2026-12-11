@@ -28,7 +28,8 @@ Comptes de démonstration (mot de passe `Demo2026!`) :
 | `admin@demo.sn` | Administrateur | Tous les modules, voit et gère tous les courriers |
 | `awa@demo.sn` | Responsable | Courriers (affectation, statuts), Documents, Communication, Workflows, Pilotage |
 | `moussa@demo.sn` | Collaborateur | Courriers (uniquement les siens), Communication, Support |
-| `fatou@demo.sn` | Collaborateur | Finance, Courriers, Documents, Communication |
+| `fatou@demo.sn` | Collaborateur (Comptabilité) | Finance, Courriers (son service + copies), Documents, Communication |
+| `ibrahima@demo.sn` | Collaborateur (Informatique) | Courriers, Support |
 
 ## Scripts
 
@@ -68,7 +69,11 @@ src/
 
 - Références automatiques `CE-AAAA-0001` (entrant) / `CS-AAAA-0001` (sortant), protégées contre les doublons par un verrou PostgreSQL.
 - Statuts : À traiter → En cours → Traité → Archivé. L’affectation fait passer automatiquement un courrier « À traiter » en « En cours ».
-- Les responsables et administrateurs voient tout et affectent. Les collaborateurs voient les courriers qu’ils ont enregistrés ou qui leur sont affectés, et peuvent changer le statut de ceux qui leur sont affectés.
+- **Service** destinataire, **collègues en copie**, **échéance** avec badge et filtre « En retard » (échéance dépassée et courrier non traité).
+- **Pièces jointes** : PDF, images, Word ; 10 Mo par fichier, 25 Mo par envoi ; type vérifié par la signature du fichier. Aperçu et téléchargement par une route protégée (`/api/courriers/[id]/pieces/[pieceId]`). Stockage local dans `STORAGE_DIR` (`src/lib/storage.ts`, à remplacer par S3 en production).
+- **Répondre** à un courrier entrant : crée le sortant prérempli, les lie, et passe l’entrant en « Traité ».
+- **Modifier** (responsables, ou l’auteur tant que le courrier n’est pas archivé) : chaque changement est tracé. **Supprimer** : administrateurs uniquement, avec confirmation ; supprime aussi les fichiers.
+- Visibilité : responsables et administrateurs voient tout. Un collaborateur voit les courriers qu’il a enregistrés, qui lui sont affectés, affectés à son service, ou dont il est en copie.
 - Chaque action est tracée dans l’historique, avec des commentaires libres.
 
 ## Ajouter un module
@@ -79,7 +84,8 @@ src/
 
 ## Prochaines étapes suggérées
 
-- Pièces jointes (scans PDF) sur les courriers, stockées sur un stockage S3 compatible
+- Courriers, lot B : type et mode de réception, notifications, registre PDF/Excel, statistiques, pagination
+- Stockage S3 compatible pour les pièces jointes en production
 - Administration : gestion des utilisateurs, des droits et des modules par organisation
 - Notifications réelles (cloche) et e-mails d’affectation
 - Modules suivants : Workflows, RH/congés, Gestion documentaire
