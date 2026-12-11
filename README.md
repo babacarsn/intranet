@@ -75,6 +75,17 @@ src/
 - **Modifier** (responsables, ou l’auteur tant que le courrier n’est pas archivé) : chaque changement est tracé. **Supprimer** : administrateurs uniquement, avec confirmation ; supprime aussi les fichiers.
 - Visibilité : responsables et administrateurs voient tout. Un collaborateur voit les courriers qu’il a enregistrés, qui lui sont affectés, affectés à son service, ou dont il est en copie.
 - Chaque action est tracée dans l’historique, avec des commentaires libres.
+- **Type** (lettre, facture, convocation…), **mode de réception / d’envoi** (poste, main propre, e-mail, coursier) et **référence du correspondant**.
+- **Filtres** par statut, sens, type, service et période ; recherche plein texte ; **pagination** (25 par page).
+- **Registre chronologique** imprimable (PDF via l’impression du navigateur, A4 paysage) et **export Excel** (`/api/courriers/registre`).
+- **Bordereau de transmission** imprimable pour chaque courrier.
+- **Statistiques** : entrants / sortants, délai moyen de traitement, part traitée dans les délais, volumes par mois, par service et par type.
+
+### Notifications
+
+- Créées à l’affectation, à la mise en copie, à chaque commentaire, au passage en « Traité » et à l’enregistrement d’une réponse (jamais pour l’auteur de l’action).
+- Cloche et onglet « Alertes » avec le nombre de non lues ; page `/notifications` ; un clic ouvre le courrier et marque la notification comme lue.
+- **E-mail** envoyé en même temps si `SMTP_HOST` est renseigné (sinon le message est écrit dans les logs). Les liens utilisent `APP_URL`.
 
 ## Ajouter un module
 
@@ -84,7 +95,7 @@ src/
 
 ## Prochaines étapes suggérées
 
-- Courriers, lot B : type et mode de réception, notifications, registre PDF/Excel, statistiques, pagination
+- Rappel automatique par e-mail des courriers arrivant à échéance (tâche planifiée)
 - Stockage S3 compatible pour les pièces jointes en production
 - Administration : gestion des utilisateurs, des droits et des modules par organisation
 - Notifications réelles (cloche) et e-mails d’affectation

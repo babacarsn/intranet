@@ -64,3 +64,13 @@
     radial-gradient(600px 300px at 90% 0%, rgb(110 231 183 / 0.35), rgb(110 231 183 / 0) 70%),
     linear-gradient(160deg, #0a5c44 0%, #0f8a65 55%, #14a37a 100%);
 }
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  body {
+    background: #fff;
+  }
+}

@@ -20,7 +20,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const nq = norm(q);
   const appHits = q ? modules.filter((m) => norm(`${m.name} ${m.description}`).includes(nq)) : modules;
   const canSeeCourriers = modules.some((m) => m.key === "courriers");
-  const courrierHits = q && canSeeCourriers ? await listCourriers(user, { q }) : [];
+  const courrierHits = q && canSeeCourriers ? (await listCourriers(user, { q }, 1, 20)).rows : [];
 
   return (
     <section className="card flex flex-col gap-6 p-6 md:p-8">
