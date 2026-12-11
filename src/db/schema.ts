@@ -6,6 +6,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -210,6 +211,120 @@ export const courrierEvents = pgTable(
   (t) => [index("courrier_events_courrier_idx").on(t.courrierId)],
 );
 
+// ---------- Module Workflows ----------
+
+export const workflowStatusEnum = pgEnum("workflow_status", ["EN_COURS", "VALIDEE", "REJETEE", "ANNULEE"]);
+export const workflowEventTypeEnum = pgEnum("workflow_event_type", ["SUBMITTED", "APPROVED", "REJECTED", "CANCELLED", "COMMENT", "ATTACHMENT"]);
+
+/** Modèle de circuit : formulaire (champs) et étapes de validation, stockés en JSON. */
+export const workflowCircuits = pgTable(
+  "workflow_circuits",
+  {
+    id: id(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    category: text("category"),
+    active: boolean("active").notNull().default(true),
+    fields: jsonb("fields").$type<WorkflowFieldJson[]>().notNull().default([]),
+    steps: jsonb("steps").$type<WorkflowStepJson[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index("workflow_circuits_org_idx").on(t.orgId)],
+);
+
+/** Une demande garde une copie du formulaire et des étapes au moment de sa soumission. */
+export const workflowRequests = pgTable(
+  "workflow_requests",
+  {
+    id: id(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    circuitId: text("circuit_id").references(() => workflowCircuits.id, { onDelete: "set null" }),
+    circuitName: text("circuit_name").notNull(),
+    reference: text("reference").notNull(),
+    title: text("title").notNull(),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => users.id),
+    fields: jsonb("fields").$type<WorkflowFieldJson[]>().notNull(),
+    values: jsonb("values").$type<Record<string, string | number>>().notNull(),
+    steps: jsonb("steps").$type<WorkflowStepJson[]>().notNull(),
+    /** Index de l'étape en attente (0 = première). */
+    currentStep: integer("current_step").notNull().default(0),
+    status: workflowStatusEnum("status").notNull().default("EN_COURS"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("workflow_requests_org_ref_uq").on(t.orgId, t.reference), index("workflow_requests_org_status_idx").on(t.orgId, t.status)],
+);
+
+/**
+ * Personnes concernées par une demande : le demandeur (step = -1) et les valideurs
+ * possibles de chaque étape, figés à la soumission. Sert aux droits et à « À valider ».
+ */
+export const workflowParticipants = pgTable(
+  "workflow_participants",
+  {
+    requestId: text("request_id")
+      .notNull()
+      .references(() => workflowRequests.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    step: integer("step").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.requestId, t.userId, t.step] }), index("workflow_participants_user_idx").on(t.userId, t.step)],
+);
+
+export const workflowEvents = pgTable(
+  "workflow_events",
+  {
+    id: id(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => workflowRequests.id, { onDelete: "cascade" }),
+    type: workflowEventTypeEnum("type").notNull(),
+    step: integer("step"),
+    message: text("message"),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("workflow_events_request_idx").on(t.requestId)],
+);
+
+export const workflowAttachments = pgTable(
+  "workflow_attachments",
+  {
+    id: id(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => workflowRequests.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    storageKey: text("storage_key").notNull(),
+    uploadedById: text("uploaded_by_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("workflow_attachments_request_idx").on(t.requestId)],
+);
+
 // ---------- Notifications ----------
 
 export const notifications = pgTable(
@@ -267,6 +382,10 @@ export const events = pgTable(
   (t) => [index("events_org_idx").on(t.orgId, t.startsAt)],
 );
 
+/** Formes JSON (validées par Zod dans src/app/(app)/workflows/types.ts). */
+export type WorkflowFieldJson = { id: string; label: string; type: "text" | "textarea" | "number" | "amount" | "date" | "select"; required: boolean; options?: string[] };
+export type WorkflowStepJson = { name: string; approverType: "ROLE" | "DEPARTMENT" | "USER"; role?: "MANAGER" | "ADMIN"; departmentId?: string; userId?: string };
+
 // ---------- Relations ----------
 
 export const departmentsRelations = relations(departments, ({ many }) => ({
@@ -294,6 +413,29 @@ export const courriersRelations = relations(courriers, ({ one, many }) => ({
   attachments: many(courrierAttachments),
 }));
 
+export const workflowRequestsRelations = relations(workflowRequests, ({ one, many }) => ({
+  requester: one(users, { fields: [workflowRequests.requesterId], references: [users.id] }),
+  circuit: one(workflowCircuits, { fields: [workflowRequests.circuitId], references: [workflowCircuits.id] }),
+  events: many(workflowEvents),
+  participants: many(workflowParticipants),
+  attachments: many(workflowAttachments),
+}));
+
+export const workflowEventsRelations = relations(workflowEvents, ({ one }) => ({
+  request: one(workflowRequests, { fields: [workflowEvents.requestId], references: [workflowRequests.id] }),
+  author: one(users, { fields: [workflowEvents.authorId], references: [users.id] }),
+}));
+
+export const workflowParticipantsRelations = relations(workflowParticipants, ({ one }) => ({
+  request: one(workflowRequests, { fields: [workflowParticipants.requestId], references: [workflowRequests.id] }),
+  user: one(users, { fields: [workflowParticipants.userId], references: [users.id] }),
+}));
+
+export const workflowAttachmentsRelations = relations(workflowAttachments, ({ one }) => ({
+  request: one(workflowRequests, { fields: [workflowAttachments.requestId], references: [workflowRequests.id] }),
+  uploadedBy: one(users, { fields: [workflowAttachments.uploadedById], references: [users.id] }),
+}));
+
 export const courrierCopiesRelations = relations(courrierCopies, ({ one }) => ({
   courrier: one(courriers, { fields: [courrierCopies.courrierId], references: [courriers.id] }),
   user: one(users, { fields: [courrierCopies.userId], references: [users.id] }),
@@ -318,3 +460,5 @@ export type Department = typeof departments.$inferSelect;
 export type CourrierType = (typeof courrierTypeEnum.enumValues)[number];
 export type CourrierChannel = (typeof courrierChannelEnum.enumValues)[number];
 export type CourrierAttachment = typeof courrierAttachments.$inferSelect;
+export type WorkflowRequest = typeof workflowRequests.$inferSelect;
+export type WorkflowCircuit = typeof workflowCircuits.$inferSelect;

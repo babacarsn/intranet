@@ -22,6 +22,13 @@
       "when": 1796446368112,
       "tag": "0002_lot_b",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796447190726,
+      "tag": "0003_workflows",
+      "breakpoints": true
     }
   ]
 }
